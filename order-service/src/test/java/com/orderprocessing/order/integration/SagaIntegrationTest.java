@@ -3,6 +3,7 @@ package com.orderprocessing.order.integration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orderprocessing.common.dto.OrderItemDto;
 import com.orderprocessing.common.event.InventoryReservedEvent;
+import com.orderprocessing.common.event.InventoryReservationFailedEvent;
 import com.orderprocessing.common.event.KafkaTopics;
 import com.orderprocessing.common.event.OrderCreatedEvent;
 import com.orderprocessing.common.event.PaymentFailedEvent;
@@ -174,6 +175,17 @@ public class SagaIntegrationTest {
     }
 
     @Test
+    public void testInventoryReservationFailureCancelsOrder() throws Exception {
+        OrderRequest request = OrderRequest.builder().customerId("customer-stock-failure")
+                .paymentMethod("CARD").items(Collections.singletonList(
+                        OrderItemRequest.builder().productId("FAIL_STOCK").quantity(1)
+                                .price(BigDecimal.TEN).build())).build();
+        OrderResponse created = orderService.createOrder(request);
+        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                assertEquals(OrderStatus.CANCELLED, orderService.getOrderById(created.getOrderId()).getStatus()));
+    }
+
+    @Test
     public void testIdempotentConsumerRedelivery() throws Exception {
         UUID duplicateEventId = UUID.randomUUID();
         Long orderId = 999L; // Dummy order ID
@@ -219,18 +231,20 @@ public class SagaIntegrationTest {
             OrderCreatedEvent event = objectMapper.readValue(payload, OrderCreatedEvent.class);
             orderCreatedLatch.countDown();
 
-            // Simulate stock reservation success by emitting InventoryReservedEvent
-            InventoryReservedEvent reservedEvent = InventoryReservedEvent.builder()
-                    .eventId(UUID.randomUUID())
-                    .orderId(event.getOrderId())
-                    .customerId(event.getCustomerId())
-                    .totalAmount(event.getTotalAmount())
-                    .paymentMethod(event.getPaymentMethod())
-                    .createdAt(LocalDateTime.now())
-                    .build();
-
-            String reservedPayload = objectMapper.writeValueAsString(reservedEvent);
-            kafkaTemplate.send(KafkaTopics.INVENTORY_EVENTS, event.getOrderId().toString(), reservedPayload).get();
+            if (event.getItems().stream().anyMatch(item -> "FAIL_STOCK".equals(item.getProductId()))) {
+                InventoryReservationFailedEvent failedEvent = InventoryReservationFailedEvent.builder()
+                        .eventId(UUID.randomUUID()).orderId(event.getOrderId())
+                        .reason("Insufficient inventory").createdAt(LocalDateTime.now()).build();
+                kafkaTemplate.send(KafkaTopics.INVENTORY_EVENTS, event.getOrderId().toString(),
+                        objectMapper.writeValueAsString(failedEvent)).get();
+            } else {
+                InventoryReservedEvent reservedEvent = InventoryReservedEvent.builder()
+                        .eventId(UUID.randomUUID()).orderId(event.getOrderId())
+                        .customerId(event.getCustomerId()).totalAmount(event.getTotalAmount())
+                        .paymentMethod(event.getPaymentMethod()).createdAt(LocalDateTime.now()).build();
+                kafkaTemplate.send(KafkaTopics.INVENTORY_EVENTS, event.getOrderId().toString(),
+                        objectMapper.writeValueAsString(reservedEvent)).get();
+            }
         }
     }
 }
