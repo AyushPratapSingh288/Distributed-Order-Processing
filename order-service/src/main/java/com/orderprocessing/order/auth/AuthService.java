@@ -1,5 +1,5 @@
 package com.orderprocessing.order.auth;
-import org.springframework.http.HttpStatus; import org.springframework.security.crypto.password.PasswordEncoder; import org.springframework.security.oauth2.jose.jws.JwsHeader; import org.springframework.security.oauth2.jose.jws.MacAlgorithm; import org.springframework.security.oauth2.jwt.*; import org.springframework.stereotype.Service; import org.springframework.web.server.ResponseStatusException; import java.time.Instant; import java.util.List;
+import org.springframework.http.HttpStatus; import org.springframework.security.crypto.password.PasswordEncoder; import org.springframework.security.oauth2.jwt.JwsHeader; import org.springframework.security.oauth2.jose.jws.MacAlgorithm; import org.springframework.security.oauth2.jwt.*; import org.springframework.stereotype.Service; import org.springframework.web.server.ResponseStatusException; import java.time.Instant; import java.util.List;
 @Service public class AuthService {
  private static final long TTL=3600; private final UserAccountRepository users; private final PasswordEncoder encoder; private final JwtEncoder jwt;
  public AuthService(UserAccountRepository u,PasswordEncoder e,JwtEncoder j){users=u;encoder=e;jwt=j;}
