@@ -1,6 +1,9 @@
 server:
   port: 8081
 
+security:
+  jwt:
+    secret: ${JWT_SECRET}
 spring:
   application:
     name: order-service
