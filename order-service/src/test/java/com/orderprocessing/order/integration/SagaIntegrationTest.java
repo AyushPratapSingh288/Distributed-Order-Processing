@@ -3,6 +3,7 @@ package com.orderprocessing.order.integration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orderprocessing.common.dto.OrderItemDto;
 import com.orderprocessing.common.event.InventoryReservedEvent;
+import com.orderprocessing.common.event.InventoryReservationFailedEvent;
 import com.orderprocessing.common.event.KafkaTopics;
 import com.orderprocessing.common.event.OrderCreatedEvent;
 import com.orderprocessing.common.event.PaymentFailedEvent;
