@@ -1,58 +1,7 @@
 package com.orderprocessing.order.consumer;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orderprocessing.common.event.KafkaTopics;
-import com.orderprocessing.order.entity.OrderStatus;
-import com.orderprocessing.order.service.IdempotencyService;
-import com.orderprocessing.order.service.OrderService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.stereotype.Component;
-
-import java.util.UUID;
-
-@Component
-public class PaymentEventConsumer {
-
-    private static final Logger log = LoggerFactory.getLogger(PaymentEventConsumer.class);
-    private static final String CONSUMER_GROUP = "order-service-payment-group";
-
-    private final OrderService orderService;
-    private final IdempotencyService idempotencyService;
-    private final ObjectMapper objectMapper;
-
-    public PaymentEventConsumer(OrderService orderService, IdempotencyService idempotencyService, ObjectMapper objectMapper) {
-        this.orderService = orderService;
-        this.idempotencyService = idempotencyService;
-        this.objectMapper = objectMapper;
-    }
-
-    @KafkaListener(topics = KafkaTopics.PAYMENT_EVENTS, groupId = CONSUMER_GROUP)
-    public void consume(String payload) {
-        log.info("Received payment event payload: {}", payload);
-        try {
-            JsonNode node = objectMapper.readTree(payload);
-            UUID eventId = UUID.fromString(node.get("eventId").asText());
-            Long orderId = node.get("orderId").asLong();
-
-            if (!idempotencyService.isUnique(CONSUMER_GROUP, eventId)) {
-                log.info("Event {} has already been processed by consumer group {}. Ignoring.", eventId, CONSUMER_GROUP);
-                return;
-            }
-
-            if (node.has("reason")) {
-                String reason = node.get("reason").asText();
-                log.warn("Payment failed for order {}. Reason: {}. Cancelling order.", orderId, reason);
-                orderService.transitionStatus(orderId, OrderStatus.CANCELLED);
-            } else {
-                String txnId = node.get("transactionId").asText();
-                log.info("Payment successful for order {} with transaction {}. Confirming order.", orderId, txnId);
-                orderService.transitionStatus(orderId, OrderStatus.CONFIRMED);
-            }
-        } catch (Exception e) {
-            log.error("Error processing payment event payload: {}", payload, e);
-        }
-    }
+import com.fasterxml.jackson.databind.JsonNode;import com.fasterxml.jackson.databind.ObjectMapper;import com.orderprocessing.common.event.KafkaTopics;import com.orderprocessing.order.entity.OrderStatus;import com.orderprocessing.order.service.IdempotencyService;import com.orderprocessing.order.service.OrderService;import org.slf4j.Logger;import org.slf4j.LoggerFactory;import org.springframework.kafka.annotation.KafkaListener;import org.springframework.stereotype.Component;import java.util.UUID;
+@Component public class PaymentEventConsumer {
+ private static final Logger log=LoggerFactory.getLogger(PaymentEventConsumer.class);private static final String GROUP="order-service-payment-group";private final OrderService orders;private final IdempotencyService idempotency;private final ObjectMapper mapper;
+ public PaymentEventConsumer(OrderService orders,IdempotencyService idempotency,ObjectMapper mapper){this.orders=orders;this.idempotency=idempotency;this.mapper=mapper;}
+ @KafkaListener(topics=KafkaTopics.PAYMENT_EVENTS,groupId=GROUP) public void consume(String payload){UUID eventId=null;boolean claimed=false;try{JsonNode n=mapper.readTree(payload);if(n.get("eventId")==null||n.get("orderId")==null)throw new IllegalArgumentException("Payment event requires eventId and orderId");eventId=UUID.fromString(n.get("eventId").asText());long orderId=n.get("orderId").asLong();if(!idempotency.isUnique(GROUP,eventId)){log.info("Duplicate payment event {}",eventId);return;}claimed=true;if(n.hasNonNull("reason"))orders.transitionStatus(orderId,OrderStatus.CANCELLED);else{if(n.get("transactionId")==null)throw new IllegalArgumentException("Successful payment event requires transactionId");orders.transitionStatus(orderId,OrderStatus.CONFIRMED);}}catch(Exception ex){if(claimed)idempotency.forget(GROUP,eventId);log.error("Payment event processing failed; retrying",ex);throw new IllegalStateException("Could not process payment event",ex);}}
 }
