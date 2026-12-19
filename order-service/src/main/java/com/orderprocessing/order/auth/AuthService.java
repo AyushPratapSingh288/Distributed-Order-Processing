@@ -1,0 +1,9 @@
+package com.orderprocessing.order.auth;
+import org.springframework.http.HttpStatus; import org.springframework.security.crypto.password.PasswordEncoder; import org.springframework.security.oauth2.jose.jws.JwsHeader; import org.springframework.security.oauth2.jose.jws.MacAlgorithm; import org.springframework.security.oauth2.jwt.*; import org.springframework.stereotype.Service; import org.springframework.web.server.ResponseStatusException; import java.time.Instant; import java.util.List;
+@Service public class AuthService {
+ private static final long TTL=3600; private final UserAccountRepository users; private final PasswordEncoder encoder; private final JwtEncoder jwt;
+ public AuthService(UserAccountRepository u,PasswordEncoder e,JwtEncoder j){users=u;encoder=e;jwt=j;}
+ public void registerCustomer(String username,String password){if(users.existsByUsername(username))throw new ResponseStatusException(HttpStatus.CONFLICT,"Username already registered");users.save(new UserAccount(username,encoder.encode(password),UserRole.CUSTOMER));}
+ public TokenResponse issueToken(String username,String password){UserAccount u=users.findByUsername(username).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid username or password"));if(!encoder.matches(password,u.getPasswordHash()))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid username or password");Instant now=Instant.now();JwtClaimsSet c=JwtClaimsSet.builder().issuer("distributed-order-processing").issuedAt(now).expiresAt(now.plusSeconds(TTL)).subject(u.getUsername()).claim("roles",List.of("ROLE_"+u.getRole().name())).build();String token=jwt.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),c)).getTokenValue();return new TokenResponse("Bearer",token,TTL);}
+ public record TokenResponse(String tokenType,String accessToken,long expiresIn){}
+}
